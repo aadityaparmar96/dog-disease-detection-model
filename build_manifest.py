@@ -39,3 +39,48 @@ def sha256(path):
     return h.hexdigest()
 
 
+def class_and_split(rel_parts):
+    """rel_parts excludes the file name. Returns (raw_class or None, split or '')."""
+    split = ""
+    for part in rel_parts:
+        if part.lower() in SPLIT_NAMES and part.lower() != "images":
+            split = part.lower()
+    for part in reversed(rel_parts):
+        if part.lower() not in SPLIT_NAMES:
+            return part, split
+    return None, split
+
+
+def read_image(path):
+    """Returns (info dict, None) or (None, reason)."""
+    try:
+        with Image.open(path) as im:
+            im.verify()
+        with Image.open(path) as im:
+            im.load()
+            info = {"width": im.width, "height": im.height, "mode": im.mode,
+                    "format": im.format or "", "n_frames": getattr(im, "n_frames", 1)}
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError) as e:
+        return None, f"unreadable: {type(e).__name__}"
+    short, long_ = sorted((info["width"], info["height"]))
+    if short < MIN_SIDE:
+        return None, f"too_small: {info['width']}x{info['height']}"
+    if long_ / short > MAX_ASPECT:
+        return None, f"extreme_aspect: {info['width']}x{info['height']}"
+    return info, None
+
+
+def flags_for(info):
+    """Things worth a look but not a reason to reject. Reviewed later."""
+    flags = []
+    if info["mode"] not in ("RGB", "RGBA", "P"):
+        flags.append(f"mode_{info['mode']}")        # grayscale or multispectral band
+    if info["n_frames"] > 1:
+        flags.append("multiframe")                  # multi-page TIFF, GIF
+    if info["format"] == "TIFF":
+        flags.append("tiff")
+    if info["mode"] == "RGBA":
+        flags.append("alpha")
+    return ";".join(flags)
+
+
